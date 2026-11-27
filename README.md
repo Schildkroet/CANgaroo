@@ -2,6 +2,11 @@
 # <img src="src/assets/cangaroo.png" width="48" height="48"> CANgaroo
 **Open-source CAN bus analyzer for Linux 🐧 / Windows 🪟**
 
+[![CI](https://github.com/Schildkroet/CANgaroo/actions/workflows/cmake.yml/badge.svg?branch=master)](https://github.com/Schildkroet/CANgaroo/actions/workflows/cmake.yml?query=branch%3Amaster)
+[![Latest release](https://img.shields.io/github/v/release/Schildkroet/CANgaroo?label=release)](https://github.com/Schildkroet/CANgaroo/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Schildkroet/CANgaroo/total?label=downloads)](https://github.com/Schildkroet/CANgaroo/releases)
+[![License](https://img.shields.io/github/license/Schildkroet/CANgaroo)](LICENSE)
+
 **🔩 Supported Interfaces & Hardware:**
 
 | Interface | Linux | Windows | Notes |
