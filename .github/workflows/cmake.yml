@@ -164,13 +164,26 @@ jobs:
           printf '#!/bin/sh\nset -e\nldconfig\n' > "${DEB_DIR}/DEBIAN/postinst"
           chmod 755 "${DEB_DIR}/DEBIAN/postinst"
 
+          # Library dependencies from the binary itself (dpkg-shlibdeps, from
+          # dpkg-dev), so they follow what the build links. It reads a
+          # debian/control in the current folder; only a stub is needed.
+          # libcanlib is built above and bundled, no package provides it.
+          mkdir debian
+          printf 'Source: cangaroo\n\nPackage: cangaroo\nArchitecture: any\n' > debian/control
+          SHLIBS=$(dpkg-shlibdeps -O --ignore-missing-info \
+            -l"${DEB_DIR}/usr/lib/x86_64-linux-gnu" \
+            "${DEB_DIR}/usr/bin/cangaroo" | sed -n 's/^shlibs:Depends=//p')
+          rm -rf debian
+          echo "Detected dependencies: ${SHLIBS}"
+          [ -n "${SHLIBS}" ] || { echo "::error::dpkg-shlibdeps found no dependencies"; exit 1; }
+
           cat > "${DEB_DIR}/DEBIAN/control" << EOF
           Package: ${PKG_NAME}
           Version: ${PKG_VERSION}
           Section: utils
           Priority: optional
           Architecture: ${PKG_ARCH}
-          Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6serialport6, libqt6serialbus6, libqt6charts6, libnl-3-200, libnl-route-3-200, libusb-1.0-0, polkitd | policykit-1, pkexec | policykit-1, iproute2
+          Depends: ${SHLIBS}, polkitd | policykit-1, pkexec | policykit-1, iproute2
           Maintainer: Schildkroet <https://github.com/Schildkroet>
           Description: CAN bus analyzer and visualization tool
            CANgaroo is an open-source CAN bus analyzer with support for
@@ -610,9 +623,32 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # Installs the .deb from build-ubuntu in Docker containers on the latest
+  # Ubuntu release and the two latest LTS releases (see the script for the
+  # list and the checks). The release waits for it.
+  test-deb:
+    name: Test .deb install (Ubuntu latest + 2 LTS)
+    needs: build-ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the test script
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-ubuntu.outputs.artifact_id }}
+          path: deb
+          skip-decompress: true
+
+      - name: Install, start and remove the .deb on each Ubuntu
+        run: bash scripts/test-deb-docker.sh -v deb/*.deb
+
   release:
     name: Release (tags only)
-    needs: [unit-tests, format-compat, build-ubuntu, build-appimage, build-windows]
+    needs: [unit-tests, format-compat, build-ubuntu, test-deb, build-appimage, build-windows]
     if: startsWith(github.ref, 'refs/tags/V') || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
