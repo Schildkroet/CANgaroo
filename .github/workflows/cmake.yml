@@ -206,6 +206,80 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # The RPM for Fedora, built on each supported release for the same reason as
+  # the .deb: the program links that release's libpython and Qt. Requires: come
+  # from rpm's own scan of the binary (packaging/cangaroo.spec).
+  build-fedora:
+    name: Build CANgaroo RPM (Fedora ${{ matrix.fedora }} / Qt6)
+    runs-on: ubuntu-24.04
+    container: fedora:${{ matrix.fedora }}
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["43", "44"]
+
+    env:
+      # Kvaser linuxcan version, keep in sync with the DEB job above.
+      KVASER_VERSION: "5.51.461"
+
+    steps:
+    - name: Install base tools
+      run: dnf install -y git wget tar gzip sudo
+
+    - name: Checkout repository
+      uses: actions/checkout@v6
+
+    - name: Install dependencies
+      run: |
+        dnf install -y gcc-c++ make pkgconf-pkg-config rpm-build \
+          qt6-qtbase-devel qt6-qtbase-private-devel qt6-qttools-devel \
+          qt6-qtserialport-devel qt6-qtserialbus-devel qt6-qtcharts-devel qt6-qtsvg-devel \
+          python3-devel pybind11-devel libnl3-devel libusb1-devel mesa-libGL-devel libbsd-devel
+
+    - name: Verify Qt6
+      run: |
+        qmake6 --version
+        pkg-config --modversion python3-embed
+
+    - name: Install Kvaser CANlib (Linux)
+      run: |
+        VER_US="${{ env.KVASER_VERSION }}"
+        VER_US="${VER_US//./_}"
+        wget -q "https://pim.kvaser.com/var/assets/Product_Resources/7330130980754/${{ env.KVASER_VERSION }}/linuxcan_${VER_US}.tar.gz" \
+          -O /tmp/linuxcan.tar.gz
+        mkdir -p /tmp/linuxcan
+        tar -xf /tmp/linuxcan.tar.gz -C /tmp/linuxcan --strip-components=1
+        # Build only the userspace canlib, no kernel modules required
+        make -C /tmp/linuxcan/canlib
+        make -C /tmp/linuxcan/canlib install
+
+    - name: Run qmake6 and make
+      run: |
+        # canlib lands in /usr/lib, which is not on a Fedora linker's default path
+        export LIBRARY_PATH=/usr/lib:/usr/local/lib
+        qmake6 CONFIG+=kvaser
+        make -j$(nproc)
+
+    - name: Build RPM package
+      run: |
+        VERSION=$(grep '^VERSION' src/src.pro | sed 's/VERSION\s*=\s*//')
+        rpmbuild -bb packaging/cangaroo.spec \
+          --define "_topdir ${PWD}/rpmbuild" \
+          --define "cg_version ${VERSION}" \
+          --define "cg_srcroot ${PWD}"
+        cp rpmbuild/RPMS/*/cangaroo-*.rpm .
+        ls -l cangaroo-*.rpm
+        echo "Requires:"; rpm -qp --requires cangaroo-*.rpm
+
+    # Uploaded as it is (archive: false), named after the file, which carries
+    # the Fedora release: the release job finds the .rpms by that name.
+    - name: Upload RPM package
+      uses: actions/upload-artifact@v7
+      with:
+          path: "cangaroo-*.fc${{ matrix.fedora }}.x86_64.rpm"
+          archive: false
+          if-no-files-found: error
+
   build-appimage:
     name: Build CANgaroo AppImage (Qt 6.8 + Adwaita decorations)
     runs-on: ubuntu-24.04
@@ -650,9 +724,34 @@ jobs:
       - name: Install, start and remove the .deb
         run: bash scripts/test-deb-docker.sh -v -i ubuntu:${{ matrix.ubuntu }} deb/*.deb
 
+  test-rpm:
+    name: Test .rpm install (Fedora ${{ matrix.fedora }})
+    needs: build-fedora
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ["43", "44"]
+    steps:
+      - name: Checkout the test script
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+
+      - name: Download the .rpm
+        uses: actions/download-artifact@v8
+        with:
+          pattern: cangaroo-*.fc${{ matrix.fedora }}.x86_64.rpm
+          path: rpm
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Install, start and remove the .rpm
+        run: bash scripts/test-rpm-docker.sh -v -i fedora:${{ matrix.fedora }} rpm/*.rpm
+
   release:
     name: Release (tags only)
-    needs: [unit-tests, format-compat, build-ubuntu, test-deb, build-appimage, build-windows]
+    needs: [unit-tests, format-compat, build-ubuntu, test-deb, build-fedora, test-rpm, build-appimage, build-windows]
     if: startsWith(github.ref, 'refs/tags/V') || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -672,11 +771,11 @@ jobs:
             exit 1
           fi
 
-      # One .deb per Ubuntu release, found by name (a build matrix has no
+      # One .deb per Ubuntu and one .rpm per Fedora release, found by name (a build matrix has no
       # single artifact id)
       - uses: actions/download-artifact@v8
         with:
-          pattern: cangaroo_*_ubuntu*_amd64.deb
+          pattern: cangaroo*
           path: artifacts
           merge-multiple: true
           skip-decompress: true

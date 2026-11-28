@@ -1,8 +1,7 @@
 #!/bin/bash
 #
-# Tests that a CANgaroo .deb installs, starts and removes cleanly on the latest
-# Ubuntu release and the two latest LTS releases, each in a throwaway Docker
-# container. Nothing is installed on this machine.
+# Tests that a CANgaroo .deb installs, starts and removes cleanly on the two latest
+# Ubuntu LTS releases, each in a throwaway Docker container. Nothing is installed on this machine.
 #
 # Usage:
 #   scripts/test-deb-docker.sh [-i IMAGE]... [-v] [PACKAGE.deb]
@@ -19,9 +18,8 @@
 #   3. starts cangaroo for a few seconds on the offscreen Qt platform,
 #   4. removes and purges the package and checks that the program is gone.
 #
-# The default images are "ubuntu:rolling" (the latest release, an LTS or not)
-# and the two newest LTS releases. Update the LTS tags below when a new LTS
-# comes out (every two years, in April).
+# The default images are the two newest LTS releases. Update the tags below when
+# a new LTS comes out (every two years, in April).
 #
 # Environment:
 #   DOCKER   the docker command; default "docker". Use DOCKER="sudo docker" if
@@ -33,8 +31,7 @@ set -u
 
 DOCKER=${DOCKER:-docker}
 
-# Latest release, then the two latest LTS releases.
-DEFAULT_IMAGES="ubuntu:rolling ubuntu:26.04 ubuntu:24.04"
+DEFAULT_IMAGES="ubuntu:26.04 ubuntu:24.04"
 
 usage()
 {
