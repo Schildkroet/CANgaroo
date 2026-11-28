@@ -659,11 +659,12 @@ jobs:
 
           echo "Resolving UCRT64 runtime dependencies for $EXE"
 
-          # Keep ntldd's whole output in the log: when no ucrt64 path matches
-          # below, this is the only way to see what it printed instead.
+          # Keep ntldd's whole output in the log. windeployqt (and the steps
+          # before) already put most of the runtime in dist/, which ntldd then
+          # resolves there: nothing under ucrt64 may be left, so grep finding
+          # no match is fine (the shell stops on a failed pipeline otherwise).
           ntldd -R "$EXE" 2>&1 | tee ntldd.txt
-          cat ntldd.txt \
-            | grep -i ucrt64 \
+          { grep -i ucrt64 ntldd.txt || true; } \
             | awk '{print $3}' \
             | sort -u \
             | while IFS= read -r file; do
