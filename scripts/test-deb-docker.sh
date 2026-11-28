@@ -117,7 +117,8 @@ fi
 echo "cangaroo ran for 8 seconds"
 
 echo "--- 4. remove and purge"
-apt-get remove -y -qq "$pkg" || fail "apt-get remove"
+# No conffiles, so "remove" already drops the package completely: purge it
+# directly instead of removing first.
 apt-get purge -y -qq "$pkg" || fail "apt-get purge"
 # Step 3 ran cangaroo, so bash has its path hashed.
 hash -r

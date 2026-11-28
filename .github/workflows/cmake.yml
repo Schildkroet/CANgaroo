@@ -67,45 +67,43 @@ jobs:
         .venv/bin/python tests/format_compat/validate.py build/format_compat
 
   build-ubuntu:
-    name: Build CANgaroo DEB (Ubuntu / Qt6)
+    name: Build CANgaroo DEB (Ubuntu ${{ matrix.ubuntu }} / Qt6)
     runs-on: ubuntu-24.04
-    outputs:
-      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    # The program links the libpython of the system it is built on (Ubuntu's
+    # Python is another version on each release), so there is one .deb per
+    # Ubuntu release, each built on that release.
+    container: ubuntu:${{ matrix.ubuntu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
 
     env:
       # Kvaser linuxcan version — update here when a newer SDK is released.
       KVASER_VERSION: "5.51.461"
 
     steps:
+    # A bare container: no sudo (the steps below use it), git, wget or certificates
+    - name: Install base tools
+      run: |
+        apt-get update
+        apt-get install -y sudo ca-certificates git wget
+
     - name: Checkout repository
       uses: actions/checkout@v6
 
     - name: Install dependencies
       run: |
-        sudo apt update
-        sudo apt install -y build-essential git cmake \
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake pkg-config python3-dev \
           qt6-base-dev qt6-base-private-dev qt6-tools-dev \
           qt6-serialport-dev qt6-serialbus-dev qt6-charts-dev qt6-svg-dev \
-          adwaita-qt6 libadwaitaqt6-1 pybind11-dev \
-          libnl-3-dev libnl-route-3-dev libusb-1.0-0-dev libgl1-mesa-dev fuse libfuse2 wget
+          pybind11-dev libnl-3-dev libnl-route-3-dev libusb-1.0-0-dev libgl1-mesa-dev
 
-    - name: Verify Qt6 and Adwaita installation
+    - name: Verify Qt6
       run: |
-        echo "=== Qt6 Version ==="
         qmake6 --version
-
-        echo "=== Qt6 Plugin Path ==="
-        QT6_PLUGIN_PATH=$(qmake6 -query QT_INSTALL_PLUGINS)
-        echo "Qt6 Plugins: $QT6_PLUGIN_PATH"
-
-        echo "=== Available Styles ==="
-        ls -la $QT6_PLUGIN_PATH/styles/ || echo "No styles directory"
-
-        echo "=== Platform Themes ==="
-        ls -la $QT6_PLUGIN_PATH/platformthemes/ || echo "No platformthemes directory"
-
-        echo "=== Adwaita Libraries ==="
-        ls -la /usr/lib/x86_64-linux-gnu/libadwaitaqt6*.so* || echo "No Adwaita libraries found"
+        pkg-config --modversion python3-embed
 
     - name: Install Kvaser CANlib (Linux)
       run: |
@@ -131,7 +129,9 @@ jobs:
           PKG_VERSION=$(grep '^VERSION' src/src.pro | sed 's/VERSION\s*=\s*//')
           PKG_ARCH=amd64
 
+          UBUNTU="${{ matrix.ubuntu }}"
           DEB_DIR="${PKG_NAME}_${PKG_VERSION}_${PKG_ARCH}"
+          DEB_FILE="${PKG_NAME}_${PKG_VERSION}_ubuntu${UBUNTU}_${PKG_ARCH}.deb"
           mkdir -p "${DEB_DIR}/DEBIAN"
           mkdir -p "${DEB_DIR}/usr/bin"
           mkdir -p "${DEB_DIR}/usr/share/applications"
@@ -194,15 +194,15 @@ jobs:
           # Remove leading whitespace from control file (heredoc indentation)
           sed -i 's/^          //' "${DEB_DIR}/DEBIAN/control"
 
-          dpkg-deb --build --root-owner-group "${DEB_DIR}"
+          dpkg-deb --build --root-owner-group "${DEB_DIR}" "${DEB_FILE}"
 
     # A single file, uploaded as it is (archive: false), so the release can
-    # attach it directly
+    # attach it directly. The artifact is named after the file, which carries
+    # the Ubuntu release: the release job finds the .debs by that name.
     - name: Upload DEB package
-      id: upload
       uses: actions/upload-artifact@v7
       with:
-          path: "*.deb"
+          path: "cangaroo_*_ubuntu${{ matrix.ubuntu }}_amd64.deb"
           archive: false
           if-no-files-found: error
 
@@ -623,13 +623,16 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  # Installs the .deb from build-ubuntu in Docker containers on the latest
-  # Ubuntu release and the two latest LTS releases (see the script for the
-  # list and the checks). The release waits for it.
+  # Installs each .deb in a Docker container of the Ubuntu release it was built
+  # for (see the script for the checks). The release waits for it.
   test-deb:
-    name: Test .deb install (Ubuntu latest + 2 LTS)
+    name: Test .deb install (Ubuntu ${{ matrix.ubuntu }})
     needs: build-ubuntu
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
     steps:
       - name: Checkout the test script
         uses: actions/checkout@v6
@@ -639,12 +642,13 @@ jobs:
       - name: Download the .deb
         uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.build-ubuntu.outputs.artifact_id }}
+          pattern: cangaroo_*_ubuntu${{ matrix.ubuntu }}_amd64.deb
           path: deb
+          merge-multiple: true
           skip-decompress: true
 
-      - name: Install, start and remove the .deb on each Ubuntu
-        run: bash scripts/test-deb-docker.sh -v deb/*.deb
+      - name: Install, start and remove the .deb
+        run: bash scripts/test-deb-docker.sh -v -i ubuntu:${{ matrix.ubuntu }} deb/*.deb
 
   release:
     name: Release (tags only)
@@ -668,9 +672,18 @@ jobs:
             exit 1
           fi
 
+      # One .deb per Ubuntu release, found by name (a build matrix has no
+      # single artifact id)
       - uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.build-ubuntu.outputs.artifact_id }}, ${{ needs.build-appimage.outputs.artifact_id }}, ${{ needs.build-windows.outputs.artifact_id }}
+          pattern: cangaroo_*_ubuntu*_amd64.deb
+          path: artifacts
+          merge-multiple: true
+          skip-decompress: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-appimage.outputs.artifact_id }}, ${{ needs.build-windows.outputs.artifact_id }}
           path: artifacts
           merge-multiple: true
           skip-decompress: true     # the Windows zip stays a zip (it would be unpacked into a folder, which the upload skips)
