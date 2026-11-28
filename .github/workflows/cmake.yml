@@ -73,6 +73,10 @@ jobs:
     # Python is another version on each release), so there is one .deb per
     # Ubuntu release, each built on that release.
     container: ubuntu:${{ matrix.ubuntu }}
+    # The steps are written for bash; a container's default shell is sh (dash on Ubuntu)
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -213,6 +217,10 @@ jobs:
     name: Build CANgaroo RPM (Fedora ${{ matrix.fedora }} / Qt6)
     runs-on: ubuntu-24.04
     container: fedora:${{ matrix.fedora }}
+    # The steps are written for bash; a container's default shell is sh (dash on Ubuntu)
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -651,8 +659,11 @@ jobs:
 
           echo "Resolving UCRT64 runtime dependencies for $EXE"
 
-          ntldd -R "$EXE" \
-            | grep ucrt64 \
+          # Keep ntldd's whole output in the log: when no ucrt64 path matches
+          # below, this is the only way to see what it printed instead.
+          ntldd -R "$EXE" 2>&1 | tee ntldd.txt
+          cat ntldd.txt \
+            | grep -i ucrt64 \
             | awk '{print $3}' \
             | sort -u \
             | while IFS= read -r file; do
