@@ -5,7 +5,7 @@ on:
   push:
     branches: [ "main", "master" ]
     # A version tag (V0.7.2, as the existing tags, or v0.7.2) also publishes a
-    # draft release with the DEB, AppImage and Windows zip, see "release" below.
+    # draft release with the DEB, RPM, AppImage, Windows zip and manual PDF, see "release" below.
     tags: [ "V*", "v*" ]
   pull_request:
     branches: [ "main", "master" ]
@@ -285,6 +285,44 @@ jobs:
       uses: actions/upload-artifact@v7
       with:
           path: "cangaroo-*.fc${{ matrix.fedora }}.x86_64.rpm"
+          archive: false
+          if-no-files-found: error
+
+  # The user manual (docs/manual.tex) as a PDF for the release
+  build-manual:
+    name: Build manual (PDF)
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v6
+
+    - name: Install LaTeX
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          texlive-latex-base texlive-latex-recommended texlive-latex-extra \
+          texlive-fonts-recommended texlive-pictures lmodern
+
+    # Twice: the table of contents and the references need a second pass
+    - name: Build manual.pdf
+      run: |
+        mkdir -p docs/build
+        cd docs
+        for pass in 1 2; do
+          pdflatex -interaction=nonstopmode -halt-on-error -output-directory=build manual.tex
+        done
+
+    # Named after VERSION in src/src.pro, like the other release files; uploaded
+    # as it is (archive: false)
+    - name: Name the PDF after the version
+      run: |
+        VERSION=$(grep '^VERSION' src/src.pro | sed 's/VERSION\s*=\s*//')
+        cp docs/build/manual.pdf "cangaroo-${VERSION}-manual.pdf"
+
+    - name: Upload manual
+      uses: actions/upload-artifact@v7
+      with:
+          path: "cangaroo-*-manual.pdf"
           archive: false
           if-no-files-found: error
 
@@ -763,7 +801,7 @@ jobs:
 
   release:
     name: Release (tags only)
-    needs: [unit-tests, format-compat, build-ubuntu, test-deb, build-fedora, test-rpm, build-appimage, build-windows]
+    needs: [unit-tests, format-compat, build-ubuntu, test-deb, build-fedora, test-rpm, build-manual, build-appimage, build-windows]
     if: startsWith(github.ref, 'refs/tags/V') || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -783,7 +821,7 @@ jobs:
             exit 1
           fi
 
-      # One .deb per Ubuntu and one .rpm per Fedora release, found by name (a build matrix has no
+      # One .deb per Ubuntu and one .rpm per Fedora release, and the manual, found by name (a build matrix has no
       # single artifact id)
       - uses: actions/download-artifact@v8
         with:
