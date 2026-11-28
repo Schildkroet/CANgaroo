@@ -224,7 +224,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["43", "44"]
+        fedora: ["44", "45"]
 
     env:
       # Kvaser linuxcan version, keep in sync with the DEB job above.
@@ -781,7 +781,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["43", "44"]
+        fedora: ["44", "45"]
     steps:
       - name: Checkout the test script
         uses: actions/checkout@v6
