@@ -21,6 +21,8 @@
 
 #include "UsbVendorInterface.h"
 
+#include <algorithm>
+
 #include <libusb.h>
 
 namespace
@@ -35,7 +37,11 @@ bool findInterface(libusb_device *dev, const UsbVendorInterface::Id &id,
     libusb_device_descriptor desc{};
     if (libusb_get_device_descriptor(dev, &desc) != 0)
         return false;
-    if (desc.idVendor != id.vid || desc.idProduct != id.pid)
+    const bool known = std::ranges::any_of(id.usbIds, [&desc](const UsbVendorInterface::VidPid &v)
+    {
+        return v.vid == desc.idVendor && v.pid == desc.idProduct;
+    });
+    if (!known)
         return false;
 
     libusb_config_descriptor *cfg = nullptr;

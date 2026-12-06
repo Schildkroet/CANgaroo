@@ -25,6 +25,7 @@
 #include "driver/UsbVendorInterface/UsbVendorInterface.h"
 #include "aio_usb_protocol.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -69,9 +70,11 @@ public:
 
 private:
     // DeviceInterfaceGUID of the AIO interface in the firmware's MS OS 2.0 descriptor.
+    static constexpr std::array<UsbVendorInterface::VidPid, 1> USB_IDS{{
+        {AIO_USB_VID, AIO_USB_PID},
+    }};
     static constexpr UsbVendorInterface::Id USB_ID{
-        .vid = AIO_USB_VID,
-        .pid = AIO_USB_PID,
+        .usbIds = USB_IDS,
         .protocol = AIO_USB_ITF_PROTOCOL,
         .windowsGuid = "{4c86c041-3321-446b-ba72-6a4be9f1c2b0}",
     };

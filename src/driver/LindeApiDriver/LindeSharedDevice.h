@@ -9,6 +9,7 @@
 #include <QString>
 #include <QWaitCondition>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <optional>
@@ -30,9 +31,14 @@ struct LindeSharedDevice
     static constexpr qsizetype MAX_QUEUED_FRAMES = 4096;
 
     // DeviceInterfaceGUID of the LIN interface in the firmware's MS OS 2.0 descriptor.
+    // Accepted USB IDs: add further adapters that ship the LIN interface here.
+    static constexpr std::array<UsbVendorInterface::VidPid, 2> USB_IDS{{
+        {LIN_USB_VID, LIN_USB_PID},   // candleLight / OpenMoko
+        {0x1209u, 0xca01u},           // CANnectivity
+    }};
+
     static constexpr UsbVendorInterface::Id USB_ID{
-        .vid = LIN_USB_VID,
-        .pid = LIN_USB_PID,
+        .usbIds = USB_IDS,
         .protocol = LIN_USB_ITF_PROTOCOL,
         .windowsGuid = "{dfaa1f65-e194-414c-ac5d-66ea6a8ba9c9}",
     };

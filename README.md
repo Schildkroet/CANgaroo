@@ -20,7 +20,7 @@
 | **SLCAN** | ✅ | ✅ | CANable 1 / 2 (SLCAN firmware), ElmueSoft CANable 2.5 Slcan firmware, WeAct Studio USB2CAN(FD); detected by USB ID |
 | **CANblaster** | ✅ | ✅ | UDP-based remote CAN via [CANblaster](https://github.com/OpenAutoDiagLabs/CANblaster) |
 | **GrIP** | ✅ | ✅ | GrIP protocol adapters on a serial port, incl. GPIO |
-| **lin_usb (LindeAPI)** | ✅ | ✅ | USB LIN adapter (VID `0x1d50` / PID `0x606f`). Multi-channel. Master, slave, and monitor modes. Hardware LIN scheduling via LDF. |
+| **lin_usb (LindeAPI)** | ✅ | ✅ | USB LIN adapter (VID `0x1d50` / PID `0x606f`, or CANnectivity `0x1209` / `0xca01`). Multi-channel. Master, slave, and monitor modes. Hardware LIN scheduling via LDF. |
 | **uLC (uCAN USB LIN Converter)** | ✅ | ✅ | Open-source USB LIN adapter ([LinUSBConverter](https://github.com/uCAN-LIN/LinUSBConverter)) on a virtual COM port (VID `0x1209` / PID `0x2779` since firmware 3.5, `0x0483` / `0x5740` before), no extra driver needed. Master, slave, and monitor modes; master schedule from LDF (up to 16 slots). |
 | **aio_usb (aiode)** | ✅ | ✅ | Digital I/O and analog inputs on the same USB adapter (VID `0x1d50` / PID `0x606f`), controlled from the GPIO Control window |
 | **zscanfd** | ✅ | ✅ | Zilogic _USB to CAN Adapter_ and _USB to CAN FD Adapter_ via zscanfd driver (CONFIG+=zscanfd) in windows (zscanfd.dll required at runtime) and Linux support via SocketCAN |

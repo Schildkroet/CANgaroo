@@ -18,8 +18,8 @@ LindeSharedDevice::~LindeSharedDevice()
 
 int LindeSharedDevice::enumerateDevices()
 {
-    // 1d50:606f is also the gs_usb (candleLight) ID, so only devices that
-    // actually expose the LIN interface count.
+    // 1d50:606f (and CANnectivity's 1209:ca01) is also a gs_usb ID, so only
+    // devices that actually expose the LIN interface count.
     return UsbVendorInterface::count(USB_ID);
 }
 

@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include <QMutex>
@@ -53,10 +54,18 @@ public:
         Error,
     };
 
+    struct VidPid
+    {
+        uint16_t vid;
+        uint16_t pid;
+    };
+
     struct Id
     {
-        uint16_t    vid;
-        uint16_t    pid;
+        // Every VID/PID the interface is shipped under. Windows ignores them
+        // and matches by windowsGuid only. The span must outlive the Id
+        // (point it at a static constexpr array).
+        std::span<const VidPid> usbIds;
         uint8_t     protocol;     // bInterfaceProtocol
         const char *windowsGuid;  // "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
     };
