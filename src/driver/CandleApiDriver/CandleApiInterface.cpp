@@ -73,6 +73,20 @@ CandleApiInterface::CandleApiInterface(CanDriver *driver,
         << CandleApiTiming(160000000,  500000, 875,  2, 138, 20)
         << CandleApiTiming(160000000, 1000000, 875,  1, 138, 20);
 
+    // Timings for 144MHz (LPC55S16 MCAN)
+    // bitrate = 144MHz / (brp * (1 + prop_seg + phase_seg1 + phase_seg2))
+    _timings
+        << CandleApiTiming(144000000,   10000, 875, 60, 208, 30)  // 144M/(60*240) = 10k,    SP=87.5%
+        << CandleApiTiming(144000000,   20000, 875, 30, 208, 30)  // 144M/(30*240) = 20k,    SP=87.5%
+        << CandleApiTiming(144000000,   50000, 875, 12, 208, 30)  // 144M/(12*240) = 50k,    SP=87.5%
+        << CandleApiTiming(144000000,   83333, 875,  9, 166, 24)  // 144M/(9*192)  = 83.333k, SP=87.5%
+        << CandleApiTiming(144000000,  100000, 875,  6, 208, 30)  // 144M/(6*240)  = 100k,   SP=87.5%
+        << CandleApiTiming(144000000,  125000, 875,  6, 166, 24)  // 144M/(6*192)  = 125k,   SP=87.5%
+        << CandleApiTiming(144000000,  250000, 875,  3, 166, 24)  // 144M/(3*192)  = 250k,   SP=87.5%
+        << CandleApiTiming(144000000,  500000, 875,  2, 124, 18)  // 144M/(2*144)  = 500k,   SP=87.5%
+        << CandleApiTiming(144000000,  800000, 872,  1, 155, 23)  // 144M/(1*180)  = 800k,   SP=87.2%
+        << CandleApiTiming(144000000, 1000000, 875,  1, 124, 18); // 144M/(1*144)  = 1M,     SP=87.5%
+
     _timings
         // Timings for 80MHz (CANnectivity)
         // Formula: bitrate = 80MHz / (brp * (1 + prop_seg + phase_seg1 + phase_seg2))
@@ -226,6 +240,15 @@ CandleApiInterface::CandleApiInterface(CanDriver *driver,
         << CandleApiTiming(160000000,  4000000, 800,  1, 30,  8)  //  160M/(1*40)  = 4M,  SP=80.0%
         << CandleApiTiming(160000000,  5000000, 812,  1, 24,  6)  //  160M/(1*32)  = 5M,  SP=81.25%
         << CandleApiTiming(160000000,  8000000, 800,  1, 14,  4); //  160M/(1*20)  = 8M,  SP=80.0%
+
+    // 144 MHz (LPC55S16 MCAN)
+    _fdTimings
+        << CandleApiTiming(144000000, 1000000, 806,  4, 27,  7)  // 144M/(4*36) = 1M, SP=80.6%
+        << CandleApiTiming(144000000, 2000000, 806,  2, 27,  7)  // 144M/(2*36) = 2M, SP=80.6%
+        << CandleApiTiming(144000000, 3000000, 792,  2, 17,  5)  // 144M/(2*24) = 3M, SP=79.2%
+        << CandleApiTiming(144000000, 4000000, 806,  1, 27,  7)  // 144M/(1*36) = 4M, SP=80.6%
+        << CandleApiTiming(144000000, 6000000, 792,  1, 17,  5)  // 144M/(1*24) = 6M, SP=79.2%
+        << CandleApiTiming(144000000, 8000000, 833,  1, 13,  3); // 144M/(1*18) = 8M, SP=83.3%
 
     // 80 MHz (CANnectivity)
     _fdTimings
