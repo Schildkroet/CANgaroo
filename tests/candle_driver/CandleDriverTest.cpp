@@ -42,8 +42,10 @@
 
 using Fw = FakeGsUsbDevice::Firmware;
 using Frame = FakeGsUsbDevice::Frame;
+using Echo = FakeGsUsbDevice::EchoStyle;
 
 Q_DECLARE_METATYPE(FakeGsUsbDevice::Firmware)
+Q_DECLARE_METATYPE(FakeGsUsbDevice::EchoStyle)
 
 namespace
 {
@@ -51,6 +53,17 @@ namespace
 const char *fwName(Fw fw)
 {
     return fw == Fw::CandleLightF072 ? "candleLight F072" : "Elmue G431";
+}
+
+const char *echoName(Echo echo)
+{
+    switch (echo)
+    {
+    case Echo::Copy: return "echo copy";
+    case Echo::CANnectivity: return "echo CANnectivity";
+    case Echo::EchoIdZero: return "echo_id 0";
+    }
+    return "?";
 }
 
 constexpr uint8_t k_dlcToBytes[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64};
@@ -215,6 +228,7 @@ private slots:
     void receivesFrames_data();
     void receivesFrames();
     void elmueListenOnlyNeverSends();
+    void echoIdsAreFreshAndConfirmEveryFrame();
     void reportsDeviceOverflow();
 
     // bus state
@@ -411,23 +425,31 @@ void CandleDriverTest::closedChannelDoesNotTouchDevice()
 
 // ── Frames ───────────────────────────────────────────────────────────────────
 
+// Every echo style: the firmware's own (whole frame back), CANnectivity's
+// (CAN ID, DLC and data zero, matched by echo_id) and echo_id 0 (matched by
+// content).
 void CandleDriverTest::transmitsFrames_data()
 {
     QTest::addColumn<Fw>("fw");
+    QTest::addColumn<Echo>("echo");
     QTest::addColumn<int>("caseIndex");
     for (Fw fw : {Fw::CandleLightF072, Fw::ElmueG431})
-        for (int i = 0; i < frameCases().size(); ++i)
-            if (!frameCases()[i].needsFd || fw == Fw::ElmueG431)
-                QTest::addRow("%s / %s", fwName(fw), frameCases()[i].name) << fw << i;
+        for (Echo echo : {Echo::Copy, Echo::CANnectivity, Echo::EchoIdZero})
+            for (int i = 0; i < frameCases().size(); ++i)
+                if (!frameCases()[i].needsFd || fw == Fw::ElmueG431)
+                    QTest::addRow("%s / %s / %s", fwName(fw), echoName(echo), frameCases()[i].name)
+                        << fw << echo << i;
 }
 
 void CandleDriverTest::transmitsFrames()
 {
     QFETCH(Fw, fw);
+    QFETCH(Echo, echo);
     QFETCH(int, caseIndex);
     const Frame &frame = frameCases()[caseIndex].frame;
 
     Rig rig(fw);
+    rig.dev.setEchoStyle(echo);
     rig.open();
     rig[0].sendMessage(toMessage(frame));
     const QList<BusMessage> msgs = rig.pump();
@@ -443,12 +465,62 @@ void CandleDriverTest::transmitsFrames()
     if (!frame.rtr)
         QCOMPARE(onBus.data, frame.data);
 
-    // Shown once the device has echoed it
+    // Shown once the device has echoed it, as sent (not as echoed)
     QCOMPARE(msgs.size(), 1);
-    QVERIFY(!msgs.first().isRX());
-    QCOMPARE(msgs.first().getId(), frame.id);
+    const BusMessage &shown = msgs.first();
+    QVERIFY(!shown.isRX());
+    QCOMPARE(shown.getId(), frame.id);
+    QCOMPARE(shown.isExtended(), frame.extended);
+    QCOMPARE(shown.isRTR(), frame.rtr);
+    QCOMPARE(shown.isFD(), frame.fd);
+    QCOMPARE(shown.isBRS(), frame.brs);
+    QCOMPARE(shown.getLength(), toMessage(frame).getLength());
+    if (!frame.rtr)
+        QCOMPARE(payload(shown), frame.data);
     QCOMPARE(rig[0].getNumTxFrames(), 1);
     QCOMPARE(rig[0].getNumTxErrors(), 0);
+}
+
+// The host gives every frame an echo_id of its own: never 0 (a device that
+// echoes 0 must not match by ID) nor 0xFFFFFFFF (marks RX frames), and not
+// reused while the frame can still be pending. Many identical frames through
+// CANnectivity's echo, which carries nothing but the ID, all get confirmed.
+void CandleDriverTest::echoIdsAreFreshAndConfirmEveryFrame()
+{
+    constexpr int Batches = 12;
+    constexpr int PerBatch = 100;
+    constexpr int Pending = 256;  // CandleApiInterface::MaxPendingTx
+
+    Rig rig(Fw::CandleLightF072);
+    rig.dev.setEchoStyle(Echo::CANnectivity);
+    rig.open();
+
+    const BusMessage msg = toMessage(Frame{.id = 0x123, .dlc = 2, .data = QByteArray("\x01\x02", 2)});
+    int shown = 0;
+    for (int b = 0; b < Batches; ++b)
+    {
+        for (int i = 0; i < PerBatch; ++i)
+            rig[0].sendMessage(msg);
+        for (const BusMessage &m : rig.pump())
+        {
+            QVERIFY(!m.isRX());
+            QCOMPARE(payload(m), QByteArray("\x01\x02", 2));
+            ++shown;
+        }
+    }
+    QCOMPARE(shown, Batches * PerBatch);
+    QCOMPARE(rig[0].getNumTxFrames(), Batches * PerBatch);
+    QCOMPARE(rig[0].getNumTxErrors(), 0);
+
+    const QList<uint32_t> ids = rig.dev.hostEchoIds(0);
+    QCOMPARE(ids.size(), Batches * PerBatch);
+    for (int i = 0; i < ids.size(); ++i)
+    {
+        QVERIFY2(ids[i] != 0 && ids[i] != 0xFFFFFFFFu, qPrintable(QString::number(ids[i])));
+        for (int j = std::max(0, i - Pending); j < i; ++j)
+            QVERIFY2(ids[j] != ids[i], qPrintable(QStringLiteral("frames %1 and %2 share echo_id %3")
+                                                      .arg(j).arg(i).arg(ids[i])));
+    }
 }
 
 void CandleDriverTest::receivesFrames_data()

@@ -107,9 +107,24 @@ private:
     // Frames handed to the device, waiting for the echo that confirms they were
     // transmitted on the bus; only then are they shown as TX.
     static constexpr int MaxPendingTx = 256;
-    QMutex _txMutex;
-    QList<BusMessage> _pendingTx;
+    // echo_id handed out per frame, 1..EchoIdCount. 0 is left out so a firmware
+    // that echoes 0 whatever it was sent never matches by ID; 0xFFFFFFFF marks
+    // RX frames. More IDs than pending entries, so an ID is free again long
+    // before it comes round.
+    static constexpr uint32_t EchoIdCount = 2 * MaxPendingTx;
 
+    struct PendingTx
+    {
+        uint32_t echoId;
+        BusMessage msg;
+    };
+
+    QMutex _txMutex;
+    QList<PendingTx> _pendingTx;
+    uint32_t _nextEchoId{1};
+
+    [[nodiscard]] uint32_t addPendingTx(const BusMessage &txMsg);
+    void dropPendingTx(uint32_t echoId);
     bool takeConfirmedTx(const candle_fd_frame_t &echo, BusMessage &txMsg);
 };
 

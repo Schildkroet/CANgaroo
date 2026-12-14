@@ -193,6 +193,7 @@ std::optional<FakeGsUsbDevice::Timing> FakeGsUsbDevice::nominalTiming(int ch) co
 std::optional<FakeGsUsbDevice::Timing> FakeGsUsbDevice::dataTiming(int ch) const { std::lock_guard lock(_mutex); return _ch[ch].data; }
 bool FakeGsUsbDevice::listenOnly(int ch) const { std::lock_guard lock(_mutex); return _ch[ch].started && (_ch[ch].flags & F_LISTEN_ONLY); }
 QList<FakeGsUsbDevice::Frame> FakeGsUsbDevice::transmitted(int ch) const { std::lock_guard lock(_mutex); return _ch[ch].transmitted; }
+QList<uint32_t> FakeGsUsbDevice::hostEchoIds(int ch) const { std::lock_guard lock(_mutex); return _ch[ch].hostEchoIds; }
 QList<uint8_t> FakeGsUsbDevice::stalled() const { std::lock_guard lock(_mutex); return _stalled; }
 QList<uint8_t> FakeGsUsbDevice::ignored() const { std::lock_guard lock(_mutex); return _ignored; }
 int FakeGsUsbDevice::bulkInCalls() const { std::lock_guard lock(_mutex); return _bulkInCalls; }
@@ -390,6 +391,20 @@ void FakeGsUsbDevice::transmit(int ch, const QByteArray &hostFrame)
     echo[11] = 0;
     if (_fw == Firmware::ElmueG431 && fd && (c.state == State::ErrorPassive))
         echo[10] = static_cast<char>(static_cast<uint8_t>(echo[10]) | FLAG_ESI);
+
+    if (_echoStyle == EchoStyle::CANnectivity)
+    {
+        // Header with echo_id, channel and the host's flags, then zeros
+        const bool hostFd = p[10] & FLAG_FD;
+        echo = QByteArray(hostFd ? HEADER + 64 : HEADER + 8, '\0');
+        put32(echo, 0, get32(p));
+        echo[9] = static_cast<char>(p[9]);
+        echo[10] = static_cast<char>(p[10]);
+    }
+    else if (_echoStyle == EchoStyle::EchoIdZero)
+    {
+        put32(echo, 0, 0);
+    }
     toHost(ch, echo);
 }
 
@@ -405,6 +420,7 @@ bool FakeGsUsbDevice::bulkOut(const uint8_t *data, uint32_t len)
         return true;  // invalid channel: dropped
     const QByteArray frame(reinterpret_cast<const char *>(data), static_cast<int>(len));
     Channel &c = _ch[ch];
+    c.hostEchoIds.append(get32(data));
 
     if (_fw == Firmware::CandleLightF072)
     {

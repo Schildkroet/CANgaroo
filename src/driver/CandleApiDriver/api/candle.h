@@ -282,6 +282,11 @@ bool __stdcall DLL candle_channel_set_bitrate(candle_handle hdev, uint8_t ch, ui
 bool __stdcall DLL candle_channel_start(candle_handle hdev, uint8_t ch, uint32_t flags);
 bool __stdcall DLL candle_channel_stop(candle_handle hdev, uint8_t ch);
 
+/* The caller sets frame->echo_id: the device sends it back in the TX echo,
+ * which is how the echo is matched to the frame (the Linux gs_usb driver does
+ * the same). Never 0xFFFFFFFF, which marks frames received from the bus. Some
+ * firmwares (CANnectivity) echo only echo_id, channel and flags and leave the
+ * CAN ID, DLC and data zero. */
 bool __stdcall DLL candle_frame_send(candle_handle hdev, uint8_t ch, candle_frame_t *frame);
 bool __stdcall DLL candle_frame_read(candle_handle hdev, candle_frame_t *frame, uint32_t timeout_ms);
 
@@ -295,6 +300,7 @@ uint32_t __stdcall DLL candle_frame_timestamp_us(candle_frame_t *frame);
 
 /* CAN FD extensions */
 bool __stdcall DLL candle_channel_set_data_timing(candle_handle hdev, uint8_t ch, candle_bittiming_t *data);
+/* echo_id: as for candle_frame_send() */
 bool __stdcall DLL candle_fd_frame_send(candle_handle hdev, uint8_t ch, candle_fd_frame_t *frame);
 bool __stdcall DLL candle_fd_frame_read(candle_handle hdev, candle_fd_frame_t *frame, uint32_t timeout_ms);
 

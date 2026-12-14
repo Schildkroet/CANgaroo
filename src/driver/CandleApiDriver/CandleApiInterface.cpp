@@ -648,11 +648,25 @@ void CandleApiInterface::sendMessage(const BusMessage &msg)
         return;
     }
 
+    const bool sendFd = _isFdEnabled && (msg.isFD() || msg.getLength() > 8);
+
+    // Not shown yet: it is shown when the device echoes it (readMessage()).
+    // candleLight and the ElmueSoft firmware send that echo as soon as the
+    // frame is in the CAN controller's TX buffer, not when it was ACKed, so
+    // a frame shown as sent may still not have made it onto the bus. Frames
+    // the firmware drops (listen only, closed channel) are never echoed.
+    // Pending before it is written: the echo can arrive before the write returns.
+    BusMessage txMsg = msg;
+    txMsg.setFD(sendFd);
+    txMsg.setRX(false);
+    const uint32_t echoId = addPendingTx(txMsg);
+
     bool ok = false;
 
-    if (_isFdEnabled && (msg.isFD() || msg.getLength() > 8)) {
+    if (sendFd) {
         candle_fd_frame_t frame{};
 
+        frame.echo_id = echoId;
         frame.can_id = msg.getId();
         if (msg.isExtended()) {
             frame.can_id |= CANDLE_ID_EXTENDED;
@@ -673,6 +687,7 @@ void CandleApiInterface::sendMessage(const BusMessage &msg)
     } else {
         candle_frame_t frame{};
 
+        frame.echo_id = echoId;
         frame.can_id = msg.getId();
         if (msg.isExtended()) {
             frame.can_id |= CANDLE_ID_EXTENDED;
@@ -692,24 +707,44 @@ void CandleApiInterface::sendMessage(const BusMessage &msg)
 
     _sharedDev->writeMutex.unlock();
 
-    if (ok) {
-        // Not shown yet: it is shown when the device echoes it (readMessage()).
-        // candleLight and the ElmueSoft firmware send that echo as soon as the
-        // frame is in the CAN controller's TX buffer, not when it was ACKed, so
-        // a frame shown as sent may still not have made it onto the bus. Frames
-        // the firmware drops (listen only, closed channel) are never echoed.
-        BusMessage txMsg = msg;
-        txMsg.setFD(_isFdEnabled && (msg.isFD() || msg.getLength() > 8));
-        txMsg.setRX(false);
-        QMutexLocker lock(&_txMutex);
-        if (_pendingTx.size() >= MaxPendingTx) {
-            // The device stopped echoing (e.g. channel reset): drop the oldest.
-            _pendingTx.removeFirst();
-            _numTxErr++;
-        }
-        _pendingTx.append(txMsg);
-    } else {
+    if (!ok) {
+        dropPendingTx(echoId);
         _numTxErr++;
+    }
+}
+
+uint32_t CandleApiInterface::addPendingTx(const BusMessage &txMsg)
+{
+    QMutexLocker lock(&_txMutex);
+
+    const uint32_t echoId = _nextEchoId;
+    _nextEchoId = echoId % EchoIdCount + 1;
+
+    // An entry still holding this ID was never echoed: it has aged out.
+    for (int i = 0; i < _pendingTx.size(); i++) {
+        if (_pendingTx.at(i).echoId == echoId) {
+            _pendingTx.removeAt(i);
+            _numTxErr++;
+            break;
+        }
+    }
+    if (_pendingTx.size() >= MaxPendingTx) {
+        // The device stopped echoing (e.g. channel reset): drop the oldest.
+        _pendingTx.removeFirst();
+        _numTxErr++;
+    }
+    _pendingTx.append(PendingTx{.echoId = echoId, .msg = txMsg});
+    return echoId;
+}
+
+void CandleApiInterface::dropPendingTx(uint32_t echoId)
+{
+    QMutexLocker lock(&_txMutex);
+    for (int i = 0; i < _pendingTx.size(); i++) {
+        if (_pendingTx.at(i).echoId == echoId) {
+            _pendingTx.removeAt(i);
+            return;
+        }
     }
 }
 
@@ -721,34 +756,49 @@ bool CandleApiInterface::takeConfirmedTx(const candle_fd_frame_t &echo, BusMessa
     const bool echoExt = (echo.can_id & CANDLE_ID_EXTENDED) != 0;
     const bool echoRtr = (echo.can_id & CANDLE_ID_RTR) != 0;
 
-    QMutexLocker lock(&_txMutex);
-
-    // Match by content only. Controllers that arbitrate their TX mailboxes by
-    // ID priority echo out of send order, so older unmatched entries are not
-    // failures; frames that are never echoed age out via MaxPendingTx.
-    for (int i = 0; i < _pendingTx.size(); i++) {
-        const BusMessage &p = _pendingTx.at(i);
+    const auto sameHeader = [&](const BusMessage &p) {
         const uint8_t sentLen = p.isFD() ? p.getLength() : std::min(p.getLength(), static_cast<uint8_t>(8u));
         const uint8_t sentDlc = p.isFD() ? candle_len_to_dlc(sentLen) : sentLen;
-
-        if (p.getId() != echoId || p.isExtended() != echoExt || sentDlc != echoDlc) {
-            continue;
-        }
-
-        bool sameData = true;
+        return p.getId() == echoId && p.isExtended() == echoExt && sentDlc == echoDlc;
+    };
+    const auto sameData = [&](const BusMessage &p) {
+        const uint8_t sentLen = p.isFD() ? p.getLength() : std::min(p.getLength(), static_cast<uint8_t>(8u));
         for (int b = 0; !echoRtr && b < sentLen; b++) {
             if (p.getByte(b) != echo.data[b]) {
-                sameData = false;
-                break;
+                return false;
             }
         }
-        if (!sameData) {
-            continue;
-        }
-
-        txMsg = p;
-        _pendingTx.removeAt(i);
         return true;
+    };
+
+    QMutexLocker lock(&_txMutex);
+
+    // By echo_id, as the Linux gs_usb driver does. CANnectivity echoes only
+    // echo_id, channel and flags (CAN ID, DLC and data are zero); candleLight
+    // and ElmueSoft send the whole frame back. An echo whose header names a
+    // different frame than the one with its ID comes from a firmware that does
+    // not return echo_id faithfully: match it by content below.
+    const bool emptyHeader = echo.can_id == 0 && echo.can_dlc == 0;
+    for (int i = 0; i < _pendingTx.size(); i++) {
+        const PendingTx &p = _pendingTx.at(i);
+        if (p.echoId == echo.echo_id && (emptyHeader || sameHeader(p.msg))) {
+            txMsg = p.msg;
+            _pendingTx.removeAt(i);
+            return true;
+        }
+    }
+
+    // By content, for firmwares that do not return echo_id. Controllers that
+    // arbitrate their TX mailboxes by ID priority echo out of send order, so
+    // older unmatched entries are not failures; frames that are never echoed
+    // age out via MaxPendingTx.
+    for (int i = 0; i < _pendingTx.size(); i++) {
+        const PendingTx &p = _pendingTx.at(i);
+        if (sameHeader(p.msg) && sameData(p.msg)) {
+            txMsg = p.msg;
+            _pendingTx.removeAt(i);
+            return true;
+        }
     }
     return false;
 }

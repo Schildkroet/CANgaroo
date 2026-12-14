@@ -455,7 +455,6 @@ static bool candle_read_transfer(candle_device_t *dev, uint8_t *buf, uint32_t bu
 bool __stdcall DLL candle_frame_send(candle_handle hdev, uint8_t ch, candle_frame_t *frame)
 {
     candle_device_t *dev = (candle_device_t*)hdev;
-    frame->echo_id = 0;
     frame->channel = ch;
     bool rc = candle_write_frame(dev, frame, sizeof(*frame));
     dev->last_error = rc ? CANDLE_ERR_OK : CANDLE_ERR_SEND_FRAME;
@@ -551,7 +550,6 @@ bool __stdcall DLL candle_channel_set_data_timing(candle_handle hdev, uint8_t ch
 bool __stdcall DLL candle_fd_frame_send(candle_handle hdev, uint8_t ch, candle_fd_frame_t *frame)
 {
     candle_device_t *dev = (candle_device_t*)hdev;
-    frame->echo_id = 0;
     frame->channel = ch;
     bool rc = candle_write_frame(dev, frame, sizeof(*frame));
     dev->last_error = rc ? CANDLE_ERR_OK : CANDLE_ERR_SEND_FRAME;

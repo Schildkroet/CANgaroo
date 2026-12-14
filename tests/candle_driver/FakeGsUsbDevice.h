@@ -56,6 +56,17 @@
 //     timing while open, or START without a bit timing are ignored silently;
 //     closing a channel forgets its bit timings (can_reset). In listen only, and
 //     while closed, frames from the host are dropped without an echo.
+//
+// TX echo content (setEchoStyle), on top of either firmware's control handling:
+//   - Copy (both firmwares above): the host frame comes back whole.
+//   - CANnectivity: github.com/CANnectivity/cannectivity acf5087,
+//     subsys/usb/device_next/class/gs_usb.c, gs_usb_fill_echo_frame_hdr() +
+//     gs_usb_can_tx_callback(): echo_id, channel and the host's flags; CAN ID,
+//     DLC and reserved 0, then zero padding (64 bytes if GS_USB_CAN_FLAG_FD,
+//     else 8). Only the echo is modelled, not CANnectivity's control requests.
+//   - EchoIdZero: not from any firmware. A device that returns echo_id 0 but
+//     the frame otherwise intact, to test the host's fallback to matching by
+//     content.
 
 #include <chrono>
 #include <condition_variable>
@@ -73,6 +84,7 @@ class FakeGsUsbDevice
 {
 public:
     enum class Firmware { CandleLightF072, ElmueG431 };
+    enum class EchoStyle { Copy, CANnectivity, EchoIdZero };
 
     struct Frame
     {
@@ -122,6 +134,7 @@ public:
     void overflowNext() { std::lock_guard lock(_mutex); _overflowNext = true; }
     // State an earlier session left: channel started with this nominal timing.
     void leaveRunning(int ch, const Timing &nominal);
+    void setEchoStyle(EchoStyle style) { std::lock_guard lock(_mutex); _echoStyle = style; }
 
     // ── Inspection ───────────────────────────────────────────────────────────
     [[nodiscard]] Firmware firmware() const { return _fw; }
@@ -133,6 +146,8 @@ public:
     [[nodiscard]] std::optional<Timing> dataTiming(int ch) const;
     [[nodiscard]] bool listenOnly(int ch) const;
     [[nodiscard]] QList<Frame> transmitted(int ch) const;
+    // echo_id of every frame the host sent on the channel, in order
+    [[nodiscard]] QList<uint32_t> hostEchoIds(int ch) const;
     // Requests the device stalled (bRequest values)
     [[nodiscard]] QList<uint8_t> stalled() const;
     // OUT requests whose data the device ignored (bRequest values)
@@ -161,6 +176,7 @@ private:
         uint32_t rxErr{0};
         State state{State::Stopped};
         QList<Frame> transmitted;
+        QList<uint32_t> hostEchoIds;
         std::deque<QByteArray> pendingTx;  // upstream: queued while not started
     };
 
@@ -187,6 +203,7 @@ private:
     bool _inUse{false};
     bool _unplugged{false};
     bool _overflowNext{false};
+    EchoStyle _echoStyle{EchoStyle::Copy};
     int _usbOpen{0};
     int _bulkInCalls{0};
     QList<uint8_t> _stalled;
